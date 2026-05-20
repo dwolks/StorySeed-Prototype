@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<!--
+  ╔══════════════════════════════════════════════════════════════════════════╗
+  ║  StorySeed — MVP Progressive Web App                                    ║
+  ║  Version: 0.1.0 (Frontend Prototype)                                    ║
+  ║                                                                          ║
+  ║  WHAT THIS FILE IS:                                                      ║
+  ║    A self-contained frontend prototype. All HTML, CSS, and JS live in   ║
+  ║    this single file for MVP simplicity. In production this would be     ║
+  ║    split into separate files backed by a Node.js API server.            ║
+  ║                                                                          ║
+  ║  WHAT IS REAL vs. SIMULATED:                                             ║
+  ║    ✅ Real  : Microphone recording (getUserMedia), navigation, UI state  ║
+  ║    🔶 Sim   : ElevenLabs API calls, payments, data persistence           ║
+  ║    ❌ Missing: Backend server, database, auth, S3 storage                ║
+  ║                                                                          ║
+  ║  SECTIONS IN THIS FILE:                                                  ║
+  ║    1. head    — Meta, fonts, PWA manifest link                           ║
+  ║    2. style   — CSS design tokens + all component styles                 ║
+  ║    3. HTML    — Four pages: Stories, Shop, Voices, Creator               ║
+  ║    4. Modals  — Book detail modal, generation progress modal             ║
+  ║    5. script  — All JavaScript (routing, state, recording, rendering)    ║
+  ╚══════════════════════════════════════════════════════════════════════════╝
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- PWA theme colour: tints browser chrome on Android -->
+  <meta name="theme-color" content="#1a3c5e">
+  <meta name="description" content="StorySeed — Your voice. Their story. Always.">
+  <title>StorySeed</title>
+  <!-- PWA manifest: enables Add to Home Screen on iOS/Android -->
+  <link rel="manifest" href="manifest.json">
+  <!--
+    Fonts:
+    - Nunito: rounded friendly sans-serif for all UI (weights 400–900)
+    - Lora: serif used only for the reading prompt in the recording section
+    preconnect pre-resolves DNS before the CSS parses
+  -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Lora:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+
+  <style>
+    /* ───────────────────────────────────────────────────────────
+       DESIGN TOKENS
+       All colours, shadows, and radii as CSS custom properties.
+       Changing a value here updates it everywhere in the UI.
+    ─────────────────────────────────────────────────────────── */
+    :root {
+      --navy:        #1a3c5e;   /* Primary: nav, headings, primary buttons */
+      --navy-light:  #2a5580;   /* Hover state for navy surfaces */
+      --amber:       #e8834a;   /* Accent: CTAs, selections, highlights */
+      --amber-light: #f4a06a;   /* Hover state for amber */
+      --cream:       #faf7f2;   /* Page background */
+      --cream-dark:  #f0ebe0;   /* Borders and secondary backgrounds */
+      --green:       #4a9e6b;   /* Success, free content, owned badges */
+      --pink:        #e8758a;   /* Recording active state */
+      --purple:      #7c6bb5;   /* Creator portal accent */
+      --sky:         #5badd4;   /* Tip and info boxes */
+      --text:        #1a2030;   /* Primary body text */
+      --text-muted:  #6b7a94;   /* Secondary text, labels, metadata */
+      --white:       #ffffff;
+      --shadow:      0 4px 24px rgba(26,60,94,0.10);   /* Cards at rest */
+      --shadow-lg:   0 8px 40px rgba(26,60,94,0.18);   /* Cards on hover */
+      --radius:      20px;  /* Large components: cards, modals */
+      --radius-sm:   12px;  /* Small components: inputs, badges */
+    }
+
+    /* Box-sizing reset: padding does not add to element width */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Nunito', sans-serif;
+      background: var(--cream);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden; /* Prevent horizontal scroll from slide animations */
+    }
+
+    /* ── NAVIGATION BAR ──────────────────────────────────────────
+       Fixed to the top, z-index 100 sits above all page content.
+       Logo on the left; four section tabs on the right.
+    ─────────────────────────────────────────────────────────── */
+    .nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+      background: var(--white);
+      border-bottom: 2px solid var(--cream-dark);
+      padding: 0 24px;
+      display: flex; align-items: center;
+      height: 64px;
+    }
+    .nav-logo {
+      font-size: 22px; font-weight: 900; color: var(--navy);
+      letter-spacing: -0.5px; margin-right: auto; /* Pushes tabs right */
+    }
+    .nav-logo span { color: var(--amber); } /* "Seed" in amber */
+    .nav-tabs { display: flex; gap: 4px; }
+    .nav-tab {
+      padding: 8px 16px; border-radius: 999px; border: none;
+      background: transparent; font-family: 'Nunito', sans-serif;
+      font-size: 14px; font-weight: 700; color: var(--text-muted);
+      cursor: pointer; transition: all 0.2s; white-space: nowrap;
+    }
+    .nav-tab:hover { background: var(--cream); color: var(--navy); }
+    .nav-tab.active { background: var(--navy); color: var(--white); }
+    /* Creator tab: purple variant to distinguish it visually */
+    .nav-tab.creator-tab { color: var(--purple); }
+    .nav-tab.creator-tab.active { background: var(--purple); color: var(--white); }
+
+    /* ── PAGE SYSTEM ─────────────────────────────────────────────
+       All four pages live in the DOM simultaneously.
+       Only the .active one is visible. showPage() switches between them.
+       padding-top: 64px compensates for the fixed nav bar.
+    ─────────────────────────────────────────────────────────── */
+    .page { display: none; padding-top: 64px; min-height: 100vh; }
+    .page.active { display: block; }
+
+    /* ── STORIES PAGE (CHILD UI) ─────────────────────────────────
+       Designed for use by or alongside young children.
+       Large touch targets, emoji-led, minimal text, warm colours.
+    ─────────────────────────────────────────────────────────── */
+    .child-hero {
+      background: linear-gradient(135deg, var(--navy) 0%, var(--navy-light) 100%);
+      padding: 48px 24px 80px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    /* Low-opacity emoji watermarks for visual warmth */
+    .child-hero::before { content:'⭐'; font-size:120px; opacity:0.06; position:absolute; top:-20px; right:-20px; }
+    .child-hero::after  { content:'🌙'; font-size:100px; opacity:0.06; position:absolute; bottom:0; left:-10px; }
+    .child-hero h1 { font-size:36px; font-weight:900; color:var(--white); line-height:1.2; margin-bottom:8px; }
+    .child-hero p  { font-size:16px; color:rgba(255,255,255,0.7); margin-bottom:24px; }
+
+    /* Voice selector pill buttons */
+    .voice-selector { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-bottom:8px; }
+    .voice-pill {
+      display:flex; align-items:center; gap:8px;
+      background:rgba(255,255,255,0.12); border:2px solid transparent;
+      border-radius:999px; padding:8px 16px; cursor:pointer;
+      transition:all 0.2s; color:var(--white);
+      font-family:'Nunito',sans-serif; font-size:14px; font-weight:700;
+    }
+    .voice-pill:hover { background:rgba(255,255,255,0.2); }
+    .voice-pill.selected { background:var(--amber); border-color:var(--white); }
+    .voice-avatar { width:32px; height:32px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; background:rgba(255,255,255,0.2); }
+
+    /* Section headings between book grids */
+    .section-label { font-size:13px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:1.5px; padding:0 24px; margin:32px 0 16px; }
+
+    /* Responsive book grid: auto-fills columns, minimum 160px each */
+    .books-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:16px; padding:0 24px 32px; }
+
+    /* Book card: core child-facing element */
+    .book-card { background:var(--white); border-radius:var(--radius); overflow:hidden; cursor:pointer; transition:all 0.25s; box-shadow:var(--shadow); border:2px solid transparent; position:relative; }
+    .book-card:hover { transform:translateY(-4px); box-shadow:var(--shadow-lg); }
+    .book-card.playing { border-color:var(--amber); } /* Highlight active book */
+
+    /* Book cover: coloured square with emoji, 3:4 aspect ratio */
+    .book-cover { aspect-ratio:3/4; display:flex; align-items:center; justify-content:center; font-size:56px; position:relative; overflow:hidden; }
+    /* Gradient darkens cover bottom for contrast */
+    .book-cover::after { content:''; position:absolute; inset:0; background:linear-gradient(to bottom, transparent 50%, rgba(0,0,0,0.3)); }
+    .book-badge { position:absolute; top:8px; right:8px; z-index:2; background:var(--amber); color:var(--white); font-size:10px; font-weight:800; padding:3px 8px; border-radius:999px; text-transform:uppercase; letter-spacing:0.5px; }
+    .book-info   { padding:12px; }
+    .book-title  { font-size:13px; font-weight:800; color:var(--text); line-height:1.3; }
+    .book-author { font-size:11px; color:var(--text-muted); margin-top:2px; }
+    .book-duration { font-size:11px; color:var(--text-muted); margin-top:4px; }
+
+    /* ── MINI AUDIO PLAYER ───────────────────────────────────────
+       Fixed to screen bottom. Slides up when a book is started.
+       PROTOTYPE: No actual audio. Production: use HTMLAudioElement
+       with a signed S3 URL.
+    ─────────────────────────────────────────────────────────── */
+    .mini-player { position:fixed; bottom:0; left:0; right:0; z-index:200; background:var(--navy); padding:12px 24px; display:flex; align-items:center; gap:16px; transform:translateY(100%); transition:transform 0.3s; box-shadow:0 -4px 24px rgba(26,60,94,0.2); }
+    .mini-player.visible { transform:translateY(0); }
+    .mini-player-cover { width:44px; height:44px; border-radius:10px; font-size:24px; display:flex; align-items:center; justify-content:center; background:rgba(255,255,255,0.1); }
+    .mini-player-info { flex:1; min-width:0; } /* min-width:0 enables text-overflow on flex children */
+    .mini-player-title { font-size:14px; font-weight:800; color:var(--white); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .mini-player-voice { font-size:12px; color:rgba(255,255,255,0.6); }
+    .play-btn { width:44px; height:44px; border-radius:50%; background:var(--amber); border:none; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:20px; transition:all 0.2s; flex-shrink:0; }
+    .play-btn:hover { background:var(--amber-light); transform:scale(1.05); }
+    /* Progress bar: decorative in prototype, would track audio.currentTime in production */
+    .progress-bar-wrap { flex:1; height:4px; background:rgba(255,255,255,0.2); border-radius:2px; cursor:pointer; }
+    .progress-bar-fill { height:100%; background:var(--amber); border-radius:2px; width:0%; transition:width 0.3s; }
+
+    /* Horizontal scrollable age filter pills */
+    .filter-row { display:flex; gap:8px; padding:0 24px 16px; overflow-x:auto; scrollbar-width:none; }
+    .filter-row::-webkit-scrollbar { display:none; }
+    .filter-chip { flex-shrink:0; padding:6px 16px; border-radius:999px; border:2px solid var(--cream-dark); background:var(--white); font-family:'Nunito',sans-serif; font-size:13px; font-weight:700; color:var(--text-muted); cursor:pointer; transition:all 0.2s; }
+    .filter-chip:hover { border-color:var(--navy); color:var(--navy); }
+    .filter-chip.active { background:var(--navy); border-color:var(--navy); color:var(--white); }
+
+    /* ── VOICES / ADMIN PAGE ─────────────────────────────────────
+       The most technically real section — actually uses the microphone.
+    ─────────────────────────────────────────────────────────── */
+    .admin-layout { max-width:720px; margin:0 auto; padding:32px 24px; }
+    .admin-card { background:var(--white); border-radius:var(--radius); padding:28px; box-shadow:var(--shadow); margin-bottom:20px; }
+    .admin-card h2 { font-size:20px; font-weight:900; color:var(--navy); margin-bottom:6px; }
+    .admin-card p  { font-size:14px; color:var(--text-muted); margin-bottom:20px; line-height:1.6; }
+
+    /* Recording area: changes style when actively recording */
+    .record-area { border:2px dashed var(--cream-dark); border-radius:var(--radius); padding:32px; text-align:center; transition:all 0.3s; background:var(--cream); }
+    .record-area.recording { border-color:var(--pink); background:#fff0f2; }
+    .record-icon { font-size:48px; margin-bottom:12px; }
+
+    /* Large circular record button with pulse animation when active */
+    .record-btn { width:72px; height:72px; border-radius:50%; background:var(--navy); border:none; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; font-size:28px; transition:all 0.25s; margin:12px auto; box-shadow:0 4px 16px rgba(26,60,94,0.3); }
+    .record-btn:hover { transform:scale(1.05); background:var(--navy-light); }
+    .record-btn.recording { background:var(--pink); animation:pulse 1.5s infinite; }
+    @keyframes pulse {
+      0%,100% { box-shadow:0 0 0 0 rgba(232,117,138,0.4); }
+      50%      { box-shadow:0 0 0 16px rgba(232,117,138,0); }
+    }
+
+    /* Waveform: 32 bars whose heights are animated by JS during recording */
+    .waveform { height:48px; display:flex; align-items:center; gap:3px; justify-content:center; margin:12px 0; }
+    .wave-bar { width:4px; border-radius:2px; background:var(--navy-light); height:8px; transition:height 0.1s; }
+    .wave-bar.active { background:var(--pink); }
+
+    /* Monospaced recording timer: tabular-nums prevents layout shifts */
+    .timer { font-size:28px; font-weight:900; color:var(--navy); font-variant-numeric:tabular-nums; }
+
+    .profile-list { display:flex; flex-direction:column; gap:12px; }
+    .profile-item { display:flex; align-items:center; gap:14px; padding:14px 16px; background:var(--cream); border-radius:var(--radius-sm); transition:all 0.2s; cursor:pointer; }
+    .profile-item:hover { background:var(--cream-dark); }
+    .profile-emoji { font-size:32px; width:48px; height:48px; display:flex; align-items:center; justify-content:center; background:var(--white); border-radius:50%; box-shadow:var(--shadow); }
+    .profile-name { font-size:16px; font-weight:800; color:var(--text); }
+    .profile-date { font-size:12px; color:var(--text-muted); }
+    .profile-actions { margin-left:auto; display:flex; gap:8px; }
+    .icon-btn { width:36px; height:36px; border-radius:var(--radius-sm); border:none; background:var(--white); cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:16px; transition:all 0.2s; box-shadow:var(--shadow); }
+    .icon-btn:hover { background:var(--navy); color:var(--white); transform:scale(1.05); }
+    .icon-btn.danger:hover { background:#e24b4a; } /* Red for destructive actions */
+
+    /* Voice quality indicator: 5 dots, green = filled */
+    .quality-meter { display:flex; gap:4px; align-items:center; margin-top:8px; }
+    .quality-dot { width:10px; height:10px; border-radius:50%; background:var(--cream-dark); }
+    .quality-dot.filled { background:var(--green); }
+
+    /* Reusable button styles */
+    .btn { padding:12px 24px; border-radius:999px; border:none; cursor:pointer; font-family:'Nunito',sans-serif; font-size:15px; font-weight:800; transition:all 0.2s; display:inline-flex; align-items:center; gap:8px; }
+    .btn-primary { background:var(--navy); color:var(--white); }
+    .btn-primary:hover { background:var(--navy-light); transform:translateY(-1px); }
+    .btn-amber { background:var(--amber); color:var(--white); }
+    .btn-amber:hover { background:var(--amber-light); transform:translateY(-1px); }
+    .btn-outline { background:transparent; color:var(--navy); border:2px solid var(--navy); }
+    .btn-outline:hover { background:var(--navy); color:var(--white); }
+
+    /* Tip box with coloured left border */
+    .tip-box { background:linear-gradient(135deg, #e8f4ff, #ddeeff); border-radius:var(--radius-sm); padding:14px 16px; display:flex; gap:10px; align-items:flex-start; border-left:4px solid var(--sky); margin-bottom:20px; }
+    .tip-box p { font-size:13px; color:var(--navy); line-height:1.6; margin:0; }
+
+    /* ── MARKETPLACE PAGE ────────────────────────────────────────
+       Browse and buy books. Payments are simulated in this prototype.
+    ─────────────────────────────────────────────────────────── */
+    .market-hero { background:var(--navy); padding:40px 24px; text-align:center; }
+    .market-hero h1 { font-size:30px; font-weight:900; color:var(--white); margin-bottom:8px; }
+    .market-hero p  { font-size:15px; color:rgba(255,255,255,0.7); margin-bottom:24px; }
+    .search-bar { display:flex; max-width:480px; margin:0 auto; background:var(--white); border-radius:999px; overflow:hidden; box-shadow:var(--shadow-lg); }
+    .search-bar input { flex:1; padding:14px 20px; border:none; outline:none; font-family:'Nunito',sans-serif; font-size:15px; color:var(--text); background:transparent; }
+    .search-bar button { padding:12px 20px; background:var(--amber); border:none; color:var(--white); cursor:pointer; font-size:18px; transition:all 0.2s; }
+    .search-bar button:hover { background:var(--amber-light); }
+    .market-section { padding:0 24px; margin-bottom:32px; }
+    .market-section h2 { font-size:20px; font-weight:900; color:var(--navy); margin:28px 0 16px; }
+    .market-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:16px; }
+    .market-card { background:var(--white); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow); cursor:pointer; transition:all 0.25s; border:2px solid transparent; }
+    .market-card:hover { transform:translateY(-4px); box-shadow:var(--shadow-lg); border-color:var(--amber-light); }
+    .market-cover { aspect-ratio:3/4; display:flex; align-items:center; justify-content:center; font-size:64px; }
+    .market-info { padding:14px; }
+    .market-title { font-size:14px; font-weight:800; color:var(--text); margin-bottom:4px; }
+    .market-meta  { font-size:12px; color:var(--text-muted); margin-bottom:10px; }
+    .market-footer { display:flex; align-items:center; justify-content:space-between; }
+    .price-tag { font-size:16px; font-weight:900; color:var(--navy); }
+    .price-tag.free { color:var(--green); }
+    .buy-btn { padding:6px 14px; border-radius:999px; background:var(--amber); color:var(--white); border:none; cursor:pointer; font-family:'Nunito',sans-serif; font-size:12px; font-weight:800; transition:all 0.2s; }
+    .buy-btn:hover { background:var(--amber-light); transform:scale(1.05); }
+    .buy-btn.owned { background:var(--green); cursor:default; }
+    .category-row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:20px; }
+    .cat-card { flex:1; min-width:120px; padding:16px; border-radius:var(--radius-sm); cursor:pointer; transition:all 0.2s; text-align:center; }
+    .cat-card:hover { transform:translateY(-2px); box-shadow:var(--shadow); }
+    .cat-icon { font-size:32px; margin-bottom:6px; }
+    .cat-name  { font-size:13px; font-weight:800; }
+
+    /* ── CREATOR PORTAL ──────────────────────────────────────────
+       For authors to publish stories. Purple accent distinguishes
+       it from the main consumer app.
+    ─────────────────────────────────────────────────────────── */
+    .creator-layout { max-width:820px; margin:0 auto; padding:32px 24px; }
+    .creator-header { background:linear-gradient(135deg, var(--purple) 0%, #5a4a9b 100%); border-radius:var(--radius); padding:32px; margin-bottom:24px; position:relative; overflow:hidden; }
+    .creator-header::before { content:'✍️'; font-size:120px; opacity:0.1; position:absolute; right:-10px; top:-20px; }
+    .creator-header h2 { font-size:26px; font-weight:900; color:var(--white); margin-bottom:6px; }
+    .creator-header p  { font-size:14px; color:rgba(255,255,255,0.75); }
+    .stats-row { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:24px; }
+    .stat-card { background:var(--white); border-radius:var(--radius-sm); padding:16px; box-shadow:var(--shadow); text-align:center; }
+    .stat-num   { font-size:28px; font-weight:900; color:var(--purple); }
+    .stat-label { font-size:12px; color:var(--text-muted); font-weight:700; margin-top:2px; }
+    .upload-zone { border:2px dashed var(--cream-dark); border-radius:var(--radius); padding:40px 24px; text-align:center; transition:all 0.3s; cursor:pointer; background:var(--cream); }
+    .upload-zone:hover, .upload-zone.dragover { border-color:var(--purple); background:#f5f0ff; }
+    .upload-icon { font-size:48px; margin-bottom:12px; }
+    .upload-zone h3 { font-size:18px; font-weight:800; color:var(--text); margin-bottom:6px; }
+    .upload-zone p  { font-size:14px; color:var(--text-muted); }
+    .form-group { margin-bottom:18px; }
+    .form-label { font-size:13px; font-weight:800; color:var(--navy); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:6px; display:block; }
+    .form-input { width:100%; padding:12px 16px; border:2px solid var(--cream-dark); border-radius:var(--radius-sm); font-family:'Nunito',sans-serif; font-size:15px; color:var(--text); background:var(--white); transition:all 0.2s; outline:none; }
+    .form-input:focus { border-color:var(--purple); }
+    textarea.form-input { resize:vertical; min-height:100px; }
+    .age-tags { display:flex; gap:8px; flex-wrap:wrap; }
+    .age-tag { padding:6px 14px; border-radius:999px; border:2px solid var(--cream-dark); background:var(--white); font-size:13px; font-weight:700; cursor:pointer; color:var(--text-muted); transition:all 0.2s; }
+    .age-tag.selected { background:var(--purple); border-color:var(--purple); color:var(--white); }
+    .books-table { width:100%; border-collapse:collapse; font-size:14px; }
+    .books-table th { text-align:left; padding:10px 12px; font-size:12px; font-weight:800; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px; border-bottom:2px solid var(--cream-dark); }
+    .books-table td { padding:12px; border-bottom:1px solid var(--cream-dark); vertical-align:middle; }
+    .books-table tr:last-child td { border-bottom:none; }
+    .status-pill { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:800; }
+    .status-live   { background:#e8f8ee; color:#2d7a4a; }
+    .status-review { background:#fff8e0; color:#9a6d00; }
+    .status-draft  { background:#f0f0f0; color:#666; }
+    .revenue-card { background:linear-gradient(135deg, var(--amber) 0%, var(--amber-light) 100%); border-radius:var(--radius); padding:24px; margin-top:20px; display:flex; align-items:center; justify-content:space-between; }
+    .revenue-card h3 { font-size:14px; font-weight:800; color:rgba(255,255,255,0.85); }
+    .revenue-amount { font-size:36px; font-weight:900; color:var(--white); }
+    .revenue-sub    { font-size:13px; color:rgba(255,255,255,0.75); margin-top:2px; }
+
+    /* ── MODALS ──────────────────────────────────────────────────
+       Bottom-sheet overlays. .modal-overlay = dark backdrop.
+       .modal = white sheet that slides up from bottom.
+    ─────────────────────────────────────────────────────────── */
+    .modal-overlay { position:fixed; inset:0; z-index:300; background:rgba(0,0,0,0.5); display:flex; align-items:flex-end; justify-content:center; opacity:0; pointer-events:none; transition:opacity 0.3s; }
+    .modal-overlay.open { opacity:1; pointer-events:all; }
+    .modal { background:var(--white); border-radius:var(--radius) var(--radius) 0 0; width:100%; max-width:520px; max-height:85vh; overflow-y:auto; padding:28px; transform:translateY(20px); transition:transform 0.3s; }
+    .modal-overlay.open .modal { transform:translateY(0); }
+    .modal-handle { width:40px; height:4px; background:var(--cream-dark); border-radius:2px; margin:0 auto 20px; }
+    .modal h2 { font-size:22px; font-weight:900; color:var(--navy); margin-bottom:8px; }
+    .modal p  { font-size:14px; color:var(--text-muted); line-height:1.7; margin-bottom:16px; }
+
+    /* ── TOAST ───────────────────────────────────────────────────
+       Temporary feedback popup. Auto-dismisses after 3 seconds.
+    ─────────────────────────────────────────────────────────── */
+    .toast { position:fixed; bottom:80px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--navy); color:var(--white); padding:12px 24px; border-radius:999px; font-size:14px; font-weight:700; opacity:0; transition:all 0.3s; z-index:400; white-space:nowrap; pointer-events:none; }
+    .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+
+    ::-webkit-scrollbar { width:6px; }
+    ::-webkit-scrollbar-track { background:transparent; }
+    ::-webkit-scrollbar-thumb { background:var(--cream-dark); border-radius:3px; }
+
+    /* ── GENERATION MODAL ────────────────────────────────────────
+       4-step progress indicator for (simulated) narration generation.
+       SVG ring: circumference = 2πr = 2π×50 ≈ 314px.
+       JS animates stroke-dashoffset from 314 (empty) → 0 (full).
+    ─────────────────────────────────────────────────────────── */
+    .gen-steps { display:flex; gap:12px; margin-bottom:20px; }
+    .gen-step  { flex:1; text-align:center; }
+    .gen-step-num { width:32px; height:32px; border-radius:50%; background:var(--cream); display:flex; align-items:center; justify-content:center; margin:0 auto 6px; font-size:14px; font-weight:900; color:var(--text-muted); }
+    .gen-step.done   .gen-step-num { background:var(--navy); color:var(--white); }
+    .gen-step.active .gen-step-num { background:var(--amber); color:var(--white); }
+    .gen-step-label { font-size:11px; font-weight:700; color:var(--text-muted); }
+    .progress-ring { margin:20px auto; width:120px; height:120px; display:flex; align-items:center; justify-content:center; position:relative; }
+    .progress-ring svg { position:absolute; }
+    .progress-ring-text { font-size:28px; font-weight:900; color:var(--navy); }
+
+    /* ── RESPONSIVE ──────────────────────────────────────────────
+       On small screens: tighter nav, 2-column grids.
+    ─────────────────────────────────────────────────────────── */
+    @media (max-width: 600px) {
+      .nav-tab { padding:6px 10px; font-size:12px; }
+      .books-grid  { grid-template-columns:repeat(2, 1fr); }
+      .market-grid { grid-template-columns:repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════════
+     NAVIGATION
+     Four tabs map to four pages. showPage(name) controls visibility.
+══════════════════════════════════════════════════════════════ -->
+<nav class="nav">
+  <div class="nav-logo">Story<span>Seed</span></div>
+  <div class="nav-tabs">
+    <button class="nav-tab active"      onclick="showPage('child')">📚 Stories</button>
+    <button class="nav-tab"             onclick="showPage('market')">🛒 Shop</button>
+    <button class="nav-tab"             onclick="showPage('admin')">🎙️ Voices</button>
+    <button class="nav-tab creator-tab" onclick="showPage('creator')">✍️ Creator</button>
+  </div>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════════
+     MINI PLAYER (Global, fixed bottom)
+     Hidden by default. Slides up when startPlayer() is called.
+     PROTOTYPE: No real audio. Production: HTMLAudioElement + signed S3 URL.
+══════════════════════════════════════════════════════════════ -->
+<div class="mini-player" id="miniPlayer">
+  <div class="mini-player-cover" id="playerCover">📖</div>
+  <div class="mini-player-info">
+    <div class="mini-player-title" id="playerTitle">—</div>
+    <div class="mini-player-voice" id="playerVoice">—</div>
+  </div>
+  <div class="progress-bar-wrap"><div class="progress-bar-fill" id="progressFill"></div></div>
+  <button class="play-btn" id="playBtn" onclick="togglePlay()">▶</button>
+</div>
+
+<!-- Toast: brief feedback messages -->
+<div class="toast" id="toast"></div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     PAGE 1: STORIES (Child UI)
+     Book grids + voice picker. Designed for use alongside children.
+══════════════════════════════════════════════════════════════ -->
+<div class="page active" id="page-child">
+  <div class="child-hero">
+    <h1>Choose your story ✨</h1>
+    <p>Who would you like to read to you?</p>
+    <!--
+      Voice pills: hardcoded to match demo profiles array.
+      Production: render dynamically from GET /api/voices response.
+    -->
+    <div class="voice-selector" id="voiceSelector">
+      <div class="voice-pill selected" onclick="selectVoice(this,'Grandma')" data-voice="Grandma"><div class="voice-avatar">👵</div> Grandma</div>
+      <div class="voice-pill"          onclick="selectVoice(this,'Dad')"     data-voice="Dad">    <div class="voice-avatar">👨</div> Dad</div>
+      <div class="voice-pill"          onclick="selectVoice(this,'Mum')"     data-voice="Mum">    <div class="voice-avatar">👩</div> Mum</div>
+      <div class="voice-pill"          onclick="selectVoice(this,'Original')"data-voice="Original"><div class="voice-avatar">🎭</div> Original</div>
+    </div>
+  </div>
+
+  <!-- Age filter: visual only in prototype; production hits GET /api/books?age= -->
+  <div style="padding:0 24px;">
+    <div class="filter-row" style="padding:0;margin:20px 0 0;">
+      <button class="filter-chip active" onclick="filterAge(this,'all')">All Ages</button>
+      <button class="filter-chip" onclick="filterAge(this,'2-4')">Ages 2–4</button>
+      <button class="filter-chip" onclick="filterAge(this,'4-6')">Ages 4–6</button>
+      <button class="filter-chip" onclick="filterAge(this,'6-8')">Ages 6–8</button>
+      <button class="filter-chip" onclick="filterAge(this,'8-10')">Ages 8–10</button>
+    </div>
+  </div>
+
+  <!-- Owned library: books the user has added or purchased -->
+  <div class="section-label">Your library</div>
+  <div class="books-grid" id="myLibraryGrid"><!-- renderBookCard() injects here --></div>
+
+  <!-- Public domain classics: always free -->
+  <div class="section-label">Public domain classics</div>
+  <div class="books-grid" id="classicsGrid"><!-- renderBookCard() injects here --></div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     PAGE 2: MARKETPLACE
+     Browse and buy books. Payment flow is simulated.
+     Production: integrate Stripe Checkout + POST /api/purchases
+══════════════════════════════════════════════════════════════ -->
+<div class="page" id="page-market">
+  <div class="market-hero">
+    <h1>Discover new stories 🌟</h1>
+    <p>Find books to narrate in your voice</p>
+    <!-- Search: filters local JS array. Production: GET /api/books?q= -->
+    <div class="search-bar">
+      <input type="text" placeholder="Search stories, authors..." id="searchInput" oninput="searchBooks()">
+      <button>🔍</button>
+    </div>
+  </div>
+  <div class="market-section">
+    <div style="margin:24px 0 16px;">
+      <div class="category-row">
+        <div class="cat-card" style="background:#e8f8ee;" onclick="filterCat('fairy')"><div class="cat-icon">🧚</div><div class="cat-name" style="color:#2d7a4a;">Fairy Tales</div></div>
+        <div class="cat-card" style="background:#fff3e0;" onclick="filterCat('adventure')"><div class="cat-icon">🗺️</div><div class="cat-name" style="color:#9a6d00;">Adventure</div></div>
+        <div class="cat-card" style="background:#f0eaff;" onclick="filterCat('fantasy')"><div class="cat-icon">🐉</div><div class="cat-name" style="color:#5a4a9b;">Fantasy</div></div>
+        <div class="cat-card" style="background:#e8f4ff;" onclick="filterCat('bedtime')"><div class="cat-icon">🌙</div><div class="cat-name" style="color:#185fa5;">Bedtime</div></div>
+      </div>
+    </div>
+    <h2>Featured books</h2>
+    <div class="market-grid" id="featuredGrid"></div>
+    <h2>New from creators</h2>
+    <div class="market-grid" id="newGrid"></div>
+    <h2>Free stories</h2>
+    <div class="market-grid" id="freeGrid"></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     PAGE 3: VOICES (Admin)
+     Three sections:
+     1. Record a new voice  — uses real browser microphone
+     2. Manage saved profiles
+     3. Generate narration  — simulated progress in prototype
+══════════════════════════════════════════════════════════════ -->
+<div class="page" id="page-admin">
+  <div class="admin-layout">
+    <div style="margin-bottom:28px;">
+      <h1 style="font-size:28px;font-weight:900;color:var(--navy);margin-bottom:4px;">🎙️ Voice Profiles</h1>
+      <p style="color:var(--text-muted);font-size:14px;">Record voices to narrate stories. A 60-second sample is all you need.</p>
+    </div>
+
+    <!-- Section 1: Record a new voice -->
+    <div class="admin-card">
+      <h2>Record a new voice</h2>
+      <p>Find a quiet room, then read the prompt below naturally.</p>
+      <div class="tip-box">
+        <span style="font-size:18px;">💡</span>
+        <p><strong>Tips:</strong> Sit close to the microphone, avoid background noise, and speak at your normal pace.</p>
+      </div>
+      <!--
+        Recording states:
+        Default  → dashed border, mic emoji, record button navy
+        Active   → pink border, red dot, button pulses, waveform animates
+        Complete → green tick, name form appears
+      -->
+      <div class="record-area" id="recordArea">
+        <div class="record-icon" id="recordIcon">🎙️</div>
+        <!-- Reading prompt in Lora serif to feel book-like.
+             Production: fetch phonetically diverse text from server. -->
+        <div style="background:var(--white);border-radius:var(--radius-sm);padding:16px 20px;margin-bottom:20px;border-left:4px solid var(--amber);">
+          <p style="font-size:14px;color:var(--text);line-height:1.8;font-family:'Lora',serif;font-style:italic;margin:0;">"Once upon a time, in a faraway land, there lived a little girl who loved adventures. Every morning she would wake up and look out of her window, wondering what magical things the day might bring. Her name was Ellie, and she had the most wonderful imagination in the whole wide world."</p>
+        </div>
+        <!-- Waveform: 32 bars built by buildWaveform(), heights animated during recording -->
+        <div class="waveform" id="waveform"></div>
+        <div class="timer" id="timer">0:00</div>
+        <div style="margin-top:12px;">
+          <button class="record-btn" id="recordBtn" onclick="toggleRecord()">🎙️</button>
+        </div>
+        <p style="font-size:13px;color:var(--text-muted);margin-top:8px;" id="recordStatus">Press the button to start recording</p>
+      </div>
+      <!--
+        Name form: revealed after recording stops.
+        Production: POST audio blob + name to /api/voices
+        → ElevenLabs returns voice_id → store in DB
+      -->
+      <div id="nameForm" style="display:none;margin-top:20px;">
+        <div class="form-group">
+          <label class="form-label">Name this voice profile</label>
+          <input type="text" class="form-input" id="profileNameInput" placeholder="e.g. Grandma Rose, Dad, Auntie Sophie...">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Choose an emoji</label>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <span style="font-size:28px;cursor:pointer;" onclick="selectEmoji(this)">👵</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectEmoji(this)">👴</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectEmoji(this)">👩</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectEmoji(this)">👨</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectEmoji(this)">👧</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectEmoji(this)">🧙</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectEmoji(this)">🧚</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectEmoji(this)">🤶</span>
+          </div>
+        </div>
+        <button class="btn btn-amber" onclick="saveProfile()">✨ Save voice profile</button>
+      </div>
+    </div>
+
+    <!-- Section 2: Saved profiles -->
+    <div class="admin-card">
+      <h2>Your voice profiles</h2>
+      <p>Tap a profile to preview or regenerate any book in that voice.</p>
+      <div class="profile-list" id="profileList"><!-- renderProfiles() injects here --></div>
+    </div>
+
+    <!-- Section 3: Generate narration
+         Production flow: POST /api/generate
+         → chunk book text → ElevenLabs per chunk → FFmpeg stitch → S3 → return URL
+    -->
+    <div class="admin-card">
+      <h2>Generate a book in someone's voice</h2>
+      <p>Pick a voice profile and a book, and we'll create a personalised narration.</p>
+      <div class="form-group">
+        <label class="form-label">Voice profile</label>
+        <select class="form-input" id="genVoiceSelect">
+          <option>Grandma 👵</option>
+          <option>Dad 👨</option>
+          <option>Mum 👩</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Book</label>
+        <select class="form-input" id="genBookSelect">
+          <option>Peter Rabbit</option>
+          <option>The Three Little Pigs</option>
+          <option>Goldilocks and the Three Bears</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" onclick="openGenModal()">🎧 Generate narration</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     PAGE 4: CREATOR PORTAL
+     Authors upload and manage original stories.
+     All data is hardcoded. Production needs:
+     - POST /api/creator/books (multipart upload)
+     - GET  /api/creator/books (fetch published titles)
+     - GET  /api/creator/earnings
+     - Admin review workflow before books go live
+══════════════════════════════════════════════════════════════ -->
+<div class="page" id="page-creator">
+  <div class="creator-layout">
+    <div class="creator-header">
+      <h2>Creator Studio</h2>
+      <p>Publish your stories to thousands of families using StorySeed</p>
+    </div>
+    <!-- Stats: hardcoded demo. Production: GET /api/creator/stats -->
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-num">3</div><div class="stat-label">Published</div></div>
+      <div class="stat-card"><div class="stat-num">847</div><div class="stat-label">Downloads</div></div>
+      <div class="stat-card"><div class="stat-num">4.8 ⭐</div><div class="stat-label">Avg rating</div></div>
+    </div>
+    <!-- Upload form: client-side file capture only in prototype -->
+    <div class="admin-card">
+      <h2>Upload a new story</h2>
+      <p>All books are reviewed before going live (usually within 48 hours).</p>
+      <div class="upload-zone" id="uploadZone" onclick="triggerUpload()">
+        <div class="upload-icon">📄</div>
+        <h3>Drop your manuscript here</h3>
+        <p>PDF, EPUB, DOCX, or plain text · Max 10MB</p>
+        <input type="file" id="fileInput" style="display:none;" accept=".pdf,.epub,.docx,.txt" onchange="handleFile(this)">
+      </div>
+      <div id="uploadedFile" style="display:none;margin:12px 0;padding:12px 16px;background:var(--cream);border-radius:var(--radius-sm);align-items:center;gap:10px;">
+        <span style="font-size:24px;">📝</span>
+        <span style="font-size:14px;font-weight:700;" id="uploadedFileName"></span>
+        <button onclick="clearFile()" style="margin-left:auto;background:none;border:none;cursor:pointer;font-size:18px;color:var(--text-muted);">✕</button>
+      </div>
+      <div style="margin-top:20px;">
+        <div class="form-group"><label class="form-label">Book title</label><input type="text" class="form-input" placeholder="e.g. The Moonbeam Dragon"></div>
+        <div class="form-group"><label class="form-label">Short description</label><textarea class="form-input" placeholder="Tell families what makes your story special..."></textarea></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+          <div class="form-group">
+            <label class="form-label">Category</label>
+            <select class="form-input"><option>Fairy Tale</option><option>Adventure</option><option>Fantasy</option><option>Bedtime</option><option>Educational</option><option>Funny</option></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Price (£)</label>
+            <input type="number" class="form-input" placeholder="0.00 for free" step="0.99" min="0">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Age range</label>
+          <div class="age-tags">
+            <div class="age-tag" onclick="toggleAge(this)">2–4</div>
+            <div class="age-tag selected" onclick="toggleAge(this)">4–6</div>
+            <div class="age-tag selected" onclick="toggleAge(this)">6–8</div>
+            <div class="age-tag" onclick="toggleAge(this)">8–10</div>
+            <div class="age-tag" onclick="toggleAge(this)">10+</div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Cover emoji (AI cover art coming soon)</label>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <span style="font-size:28px;cursor:pointer;" onclick="selectCoverEmoji(this)">🐉</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectCoverEmoji(this)">🧚</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectCoverEmoji(this)">🦁</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectCoverEmoji(this)">🌙</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectCoverEmoji(this)">🦋</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectCoverEmoji(this)">🐠</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectCoverEmoji(this)">🦄</span>
+            <span style="font-size:28px;cursor:pointer;" onclick="selectCoverEmoji(this)">🌺</span>
+          </div>
+        </div>
+        <button class="btn btn-primary" style="background:var(--purple);" onclick="submitBook()">📤 Submit for review</button>
+      </div>
+    </div>
+    <!-- Published books table: hardcoded. Production: GET /api/creator/books -->
+    <div class="admin-card">
+      <h2>Your published stories</h2>
+      <table class="books-table">
+        <thead><tr><th>Book</th><th>Downloads</th><th>Rating</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          <tr><td><strong>The Starlight Fox</strong><br><span style="font-size:12px;color:var(--text-muted);">Fantasy · Ages 4–8</span></td><td><strong>412</strong></td><td>⭐ 4.9</td><td><span class="status-pill status-live">Live</span></td><td><button class="icon-btn">✏️</button></td></tr>
+          <tr><td><strong>Barnaby and the Bees</strong><br><span style="font-size:12px;color:var(--text-muted);">Educational · Ages 3–6</span></td><td><strong>285</strong></td><td>⭐ 4.7</td><td><span class="status-pill status-live">Live</span></td><td><button class="icon-btn">✏️</button></td></tr>
+          <tr><td><strong>The Cloud Collector</strong><br><span style="font-size:12px;color:var(--text-muted);">Bedtime · Ages 2–5</span></td><td><strong>150</strong></td><td>⭐ 4.8</td><td><span class="status-pill status-review">In review</span></td><td><button class="icon-btn">✏️</button></td></tr>
+        </tbody>
+      </table>
+      <!-- Revenue: hardcoded. Production: GET /api/creator/earnings -->
+      <div class="revenue-card">
+        <div>
+          <h3>Total earnings</h3>
+          <div class="revenue-amount">£127.40</div>
+          <div class="revenue-sub">Next payout: 1 June 2025</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-size:13px;color:rgba(255,255,255,0.75);">This month</div>
+          <div style="font-size:24px;font-weight:900;color:var(--white);">+£34.20</div>
+          <div style="font-size:12px;color:rgba(255,255,255,0.6);">↑ 18% vs last month</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     MODAL: GENERATION PROGRESS
+     4-step animated indicator. Entirely simulated with setInterval.
+     Production: poll GET /api/jobs/{id} for real status updates.
+══════════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="genModal">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <h2>Generating your narration 🎧</h2>
+    <p>We're narrating the full book in your chosen voice. This usually takes 2–3 minutes.</p>
+    <div class="gen-steps">
+      <div class="gen-step done"   id="step1"><div class="gen-step-num">✓</div><div class="gen-step-label">Voice ready</div></div>
+      <div class="gen-step active" id="step2"><div class="gen-step-num">2</div><div class="gen-step-label">Processing text</div></div>
+      <div class="gen-step"        id="step3"><div class="gen-step-num">3</div><div class="gen-step-label">Generating audio</div></div>
+      <div class="gen-step"        id="step4"><div class="gen-step-num">4</div><div class="gen-step-label">Ready!</div></div>
+    </div>
+    <!-- SVG progress ring. Ring circumference 2π×50 ≈ 314px. -->
+    <div class="progress-ring">
+      <svg width="120" height="120" viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="50" fill="none" stroke="#f0ebe0" stroke-width="8"/>
+        <circle id="progressCircle" cx="60" cy="60" r="50" fill="none" stroke="#e8834a"
+          stroke-width="8" stroke-dasharray="314" stroke-dashoffset="314"
+          stroke-linecap="round" transform="rotate(-90 60 60)"
+          style="transition:stroke-dashoffset 0.3s"/>
+      </svg>
+      <span class="progress-ring-text" id="progressPct">0%</span>
+    </div>
+    <p id="genStatusText" style="text-align:center;">Analysing voice profile...</p>
+    <button class="btn btn-outline" style="width:100%;justify-content:center;margin-top:12px;" onclick="closeGenModal()">Cancel</button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     MODAL: BOOK DETAIL
+     Shown when any book card is tapped.
+     Content injected by openBook(id).
+══════════════════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="bookModal">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div style="text-align:center;margin-bottom:20px;">
+      <div style="font-size:72px;margin-bottom:8px;" id="modalCover">📖</div>
+      <h2 id="modalTitle"></h2>
+      <p id="modalMeta" style="margin-bottom:4px;"></p>
+      <div id="modalStars" style="font-size:18px;color:var(--amber);margin-bottom:4px;"></div>
+    </div>
+    <p id="modalDesc" style="text-align:center;"></p>
+    <div style="display:flex;gap:12px;margin-top:16px;">
+      <button class="btn btn-primary" style="flex:1;justify-content:center;" onclick="playBook()">▶ Play now</button>
+      <button class="btn btn-outline"  style="flex:1;justify-content:center;" id="modalBuyBtn">🛒 Add to library</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════
+     JAVASCRIPT
+     All logic in one block, grouped into named sections.
+
+     Sections:
+       1.  DATA         Hardcoded book + profile data (replaces DB)
+       2.  STATE        Global variables for current app state
+       3.  ROUTING      showPage() navigation
+       4.  RENDERING    HTML-building functions
+       5.  VOICE SELECT Active voice pill management
+       6.  BOOK MODAL   openBook(), playBook()
+       7.  MINI PLAYER  startPlayer(), togglePlay(), progress animation
+       8.  PURCHASING   buyBook() (simulated)
+       9.  RECORDING    Microphone capture + UI states
+       10. PROFILES     CRUD for voice profiles
+       11. GEN MODAL    SVG ring + step animation
+       12. CREATOR      File upload + form helpers
+       13. SEARCH       Client-side filtering
+       14. TOAST        Notification helper
+       15. EVENTS       Modal close + drag-and-drop listeners
+       16. INIT         First-load setup
+══════════════════════════════════════════════════════════════ -->
+<script>
+
+/* ── 1. DATA ──────────────────────────────────────────────────────
+   All content is a local JS object for the prototype.
+   Production source: API endpoints
+     GET /api/books        → all book collections
+     GET /api/library      → user-owned books
+     GET /api/voices       → user's voice profiles
+────────────────────────────────────────────────────────────── */
+const BOOKS = {
+  library: [
+    { id:1,  title:"Peter Rabbit",          author:"Beatrix Potter",   emoji:"🐰", color:"#e8f8ee", duration:"18 min", age:"2-4", owned:true,  price:"Free",  desc:"The classic tale of a mischievous rabbit who sneaks into Mr McGregor's garden.",               stars:5 },
+    { id:2,  title:"The Three Little Pigs", author:"Traditional",      emoji:"🐷", color:"#fff3e0", duration:"12 min", age:"2-4", owned:true,  price:"Free",  desc:"Three brothers build houses of straw, sticks, and bricks to outsmart the Big Bad Wolf.", stars:5 },
+    { id:3,  title:"Goldilocks",            author:"Traditional",      emoji:"🐻", color:"#f0eaff", duration:"15 min", age:"4-6", owned:true,  price:"Free",  desc:"A girl discovers a bear family's home and samples their porridge, chairs, and beds.",        stars:4 },
+  ],
+  classics: [
+    { id:4,  title:"Little Red Riding Hood",author:"Brothers Grimm",   emoji:"🐺", color:"#fff0f2", duration:"14 min", age:"4-6", owned:false, price:"Free",  desc:"A girl ventures through the woods to visit her grandmother.",                              stars:4 },
+    { id:5,  title:"Cinderella",            author:"Charles Perrault", emoji:"👠", color:"#e8f4ff", duration:"22 min", age:"4-6", owned:false, price:"Free",  desc:"A kind girl's fairy godmother helps her attend the royal ball.",                           stars:5 },
+    { id:6,  title:"The Ugly Duckling",     author:"H.C. Andersen",    emoji:"🦢", color:"#e8f8ee", duration:"20 min", age:"4-6", owned:false, price:"Free",  desc:"A young duckling finds his true identity in a story of belonging.",                       stars:5 },
+    { id:7,  title:"Hansel and Gretel",     author:"Brothers Grimm",   emoji:"🍬", color:"#fff8e0", duration:"18 min", age:"6-8", owned:false, price:"Free",  desc:"Two children outsmart a wicked witch who lives in a candy house.",                        stars:4 },
+  ],
+  featured: [
+    { id:8,  title:"The Moonbeam Dragon",      author:"Sofia Chen",   emoji:"🐉", color:"#f0eaff", duration:"35 min", age:"6-8", owned:false, price:"£1.99", desc:"A baby dragon who can only breathe moonbeams sets off on an epic quest.",              stars:5 },
+    { id:9,  title:"Pip and the Cloud Factory",author:"James Briggs", emoji:"☁️", color:"#e8f4ff", duration:"28 min", age:"4-6", owned:false, price:"£1.49", desc:"A little mouse discovers the secret factory that makes all the clouds in the sky.",  stars:5 },
+    { id:10, title:"The Starlight Fox",        author:"Emma Clarke",  emoji:"🦊", color:"#fff3e0", duration:"30 min", age:"4-8", owned:false, price:"£1.99", desc:"A magical fox who collects fallen stars guides lost children home.",                  stars:5 },
+  ],
+  newBooks: [
+    { id:11, title:"Barnaby and the Bees",  author:"Tom Reed",  emoji:"🐝", color:"#fff8e0", duration:"20 min", age:"3-6", owned:false, price:"Free",  desc:"A curious bear learns why bees are so important to the world around us.",           stars:4 },
+    { id:12, title:"Captain Splashpants",   author:"Sara Hill", emoji:"🦈", color:"#e8f4ff", duration:"16 min", age:"4-6", owned:false, price:"£0.99", desc:"A boy who refuses to wear his waterproofs discovers an underwater kingdom.",        stars:5 },
+  ]
+};
+
+/* ── 2. STATE ─────────────────────────────────────────────────────
+   Global variables tracking current app state.
+   In a production React/Vue app these would be component state
+   or a store (Zustand, Pinia).
+────────────────────────────────────────────────────────────── */
+let currentVoice     = "Grandma"; // Currently selected voice profile name
+let isPlaying        = false;     // Mini player play/pause state
+let isRecording      = false;     // Microphone recording currently active
+let recordTimer      = null;      // setInterval handle for recording timer
+let recordSeconds    = 0;         // Running recording duration in seconds
+let selectedEmoji    = "👵";      // Emoji chosen for new voice profile
+let waveInterval     = null;      // setInterval handle for waveform animation
+let progressInterval = null;      // setInterval handle for generation modal
+let currentBook      = null;      // Book object currently open in modal
+let progVal          = 0;         // Mini player progress bar 0–100
+let progInterval2    = null;      // setInterval handle for mini player bar
+
+// Demo voice profiles (in-memory, lost on page refresh)
+// Production: fetched from GET /api/voices and persisted in DB
+const profiles = [
+  { name:"Grandma", emoji:"👵", date:"Recorded 3 weeks ago", quality:5 },
+  { name:"Dad",     emoji:"👨", date:"Recorded 1 week ago",  quality:4 },
+  { name:"Mum",     emoji:"👩", date:"Recorded yesterday",   quality:5 },
+];
+
+/* ── 3. ROUTING ───────────────────────────────────────────────────
+   Single-page navigation: shows one .page div at a time.
+────────────────────────────────────────────────────────────── */
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  const idx = { child:0, market:1, admin:2, creator:3 };
+  document.querySelectorAll('.nav-tab')[idx[name]].classList.add('active');
+  window.scrollTo(0, 0);
+}
+
+/* ── 4. RENDERING ─────────────────────────────────────────────────
+   Functions that build HTML strings from data and inject into DOM.
+────────────────────────────────────────────────────────────── */
+
+/** Renders a book card for the Stories page library grids. */
+function renderBookCard(book, showBadge = false) {
+  return `<div class="book-card" onclick="openBook(${book.id})">
+    <div class="book-cover" style="background:${book.color}">
+      ${showBadge ? '<div class="book-badge">Free</div>' : ''}
+      <span style="position:relative;z-index:1;">${book.emoji}</span>
+    </div>
+    <div class="book-info">
+      <div class="book-title">${book.title}</div>
+      <div class="book-author">${book.author}</div>
+      <div class="book-duration">⏱ ${book.duration}</div>
+    </div>
+  </div>`;
+}
+
+/** Renders a book card for the Marketplace with price + buy button. */
+function renderMarketCard(book) {
+  const isFree = book.price === 'Free';
+  return `<div class="market-card" onclick="openBook(${book.id})">
+    <div class="market-cover" style="background:${book.color};font-size:64px;">${book.emoji}</div>
+    <div class="market-info">
+      <div class="market-title">${book.title}</div>
+      <div class="market-meta">${book.author} · ${book.duration}</div>
+      <div class="market-footer">
+        <span class="price-tag ${isFree ? 'free' : ''}">${book.price}</span>
+        <button class="buy-btn ${book.owned ? 'owned' : ''}"
+          onclick="event.stopPropagation();buyBook(${book.id})">
+          ${book.owned ? '✓ Owned' : 'Add'}
+        </button>
+      </div>
+    </div>
+  </div>`;
+}
+
+/** Populates all book grids and the profiles list. Call after any data change. */
+function renderAll() {
+  document.getElementById('myLibraryGrid').innerHTML = BOOKS.library.filter(b => b.owned).map(b => renderBookCard(b)).join('');
+  document.getElementById('classicsGrid').innerHTML  = BOOKS.classics.map(b => renderBookCard(b, true)).join('');
+  document.getElementById('featuredGrid').innerHTML  = BOOKS.featured.map(b => renderMarketCard(b)).join('');
+  document.getElementById('newGrid').innerHTML       = BOOKS.newBooks.map(b => renderMarketCard(b)).join('');
+  document.getElementById('freeGrid').innerHTML      = BOOKS.classics.map(b => renderMarketCard(b)).join('');
+  renderProfiles();
+}
+
+/** Re-renders the voice profiles list. Call after add/delete. */
+function renderProfiles() {
+  document.getElementById('profileList').innerHTML = profiles.map((p, i) => `
+    <div class="profile-item">
+      <div class="profile-emoji">${p.emoji}</div>
+      <div>
+        <div class="profile-name">${p.name}</div>
+        <div class="profile-date">${p.date}</div>
+        <div class="quality-meter">
+          ${[1,2,3,4,5].map(n => `<div class="quality-dot ${n <= p.quality ? 'filled' : ''}"></div>`).join('')}
+          <span style="font-size:11px;color:var(--text-muted);margin-left:4px;">Voice quality</span>
+        </div>
+      </div>
+      <div class="profile-actions">
+        <button class="icon-btn" onclick="previewVoice(${i})">▶️</button>
+        <button class="icon-btn danger" onclick="deleteProfile(${i})">🗑️</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+/* ── 5. VOICE SELECTION ───────────────────────────────────────────
+   Updates the active voice pill and sets currentVoice state.
+   currentVoice determines which ElevenLabs Voice ID is used
+   when a narration is generated.
+────────────────────────────────────────────────────────────── */
+function selectVoice(el, voice) {
+  document.querySelectorAll('.voice-pill').forEach(p => p.classList.remove('selected'));
+  el.classList.add('selected');
+  currentVoice = voice;
+}
+
+/* ── 6. BOOK MODAL ────────────────────────────────────────────────
+────────────────────────────────────────────────────────────── */
+
+/** Searches all book collections for a given id. */
+function findBook(id) {
+  return [...BOOKS.library, ...BOOKS.classics, ...BOOKS.featured, ...BOOKS.newBooks].find(b => b.id === id);
+}
+
+/** Opens the book detail modal. Populates all fields from the book object. */
+function openBook(id) {
+  currentBook = findBook(id);
+  if (!currentBook) return;
+  document.getElementById('modalCover').textContent  = currentBook.emoji;
+  document.getElementById('modalTitle').textContent  = currentBook.title;
+  document.getElementById('modalMeta').textContent   = `${currentBook.author} · ${currentBook.duration} · Ages ${currentBook.age}`;
+  document.getElementById('modalStars').textContent  = '⭐'.repeat(currentBook.stars);
+  document.getElementById('modalDesc').textContent   = currentBook.desc;
+  const buyBtn = document.getElementById('modalBuyBtn');
+  if (currentBook.owned) {
+    buyBtn.textContent = '✓ In your library';
+    buyBtn.disabled = true;
+  } else {
+    buyBtn.textContent = currentBook.price ? `🛒 Buy for ${currentBook.price}` : '➕ Add free';
+    buyBtn.disabled = false;
+    buyBtn.onclick = () => buyBook(id);
+  }
+  document.getElementById('bookModal').classList.add('open');
+}
+
+/** Closes book modal and starts the mini player for currentBook. */
+function playBook() {
+  if (!currentBook) return;
+  document.getElementById('bookModal').classList.remove('open');
+  startPlayer(currentBook);
+}
+
+/* ── 7. MINI PLAYER ───────────────────────────────────────────────
+   PROTOTYPE: Progress bar is cosmetic, driven by a timer loop.
+   Production: use HTMLAudioElement events (timeupdate, ended).
+────────────────────────────────────────────────────────────── */
+
+/** Shows the mini player and begins (fake) playback for a book. */
+function startPlayer(book) {
+  document.getElementById('playerCover').textContent = book.emoji;
+  document.getElementById('playerTitle').textContent = book.title;
+  document.getElementById('playerVoice').textContent = `${currentVoice}'s voice`;
+  document.getElementById('miniPlayer').classList.add('visible');
+  isPlaying = true;
+  document.getElementById('playBtn').textContent = '⏸';
+  animateProgress();
+}
+
+/** Toggles play/pause on the mini player. */
+function togglePlay() {
+  isPlaying = !isPlaying;
+  document.getElementById('playBtn').textContent = isPlaying ? '⏸' : '▶';
+  if (isPlaying) animateProgress();
+}
+
+/** Advances the progress bar by 0.2% every 200ms. Loops at 100%. */
+function animateProgress() {
+  clearInterval(progInterval2);
+  progInterval2 = setInterval(() => {
+    if (!isPlaying) return;
+    progVal = (progVal + 0.2) % 100;
+    document.getElementById('progressFill').style.width = progVal + '%';
+  }, 200);
+}
+
+/* ── 8. PURCHASING ────────────────────────────────────────────────
+   PROTOTYPE: Mutates local JS array only.
+   Production: POST /api/purchases with Stripe token
+   → fulfil on webhook → add to user's library in DB.
+────────────────────────────────────────────────────────────── */
+
+/** Marks book as owned and re-renders all grids. */
+function buyBook(id) {
+  const book = findBook(id);
+  if (!book) return;
+  book.owned = true;
+  if (!BOOKS.library.find(b => b.id === id)) BOOKS.library.push(book);
+  document.getElementById('bookModal').classList.remove('open');
+  renderAll();
+  showToast(`📚 "${book.title}" added to your library!`);
+}
+
+/* ── 9. RECORDING ─────────────────────────────────────────────────
+   Uses Web Audio API getUserMedia to access the microphone.
+   Falls back to visual simulation if permission denied.
+
+   PROTOTYPE: Audio is captured but NOT sent anywhere.
+   Production flow:
+     1. Capture as Blob via MediaRecorder
+     2. POST blob to POST /api/voices/upload (multipart)
+     3. Backend → ElevenLabs POST /v1/voices/add → returns voice_id
+     4. Store voice_id in user's DB record
+────────────────────────────────────────────────────────────── */
+
+/** Creates the 32 waveform bar elements. Called once on init. */
+function buildWaveform() {
+  const wf = document.getElementById('waveform');
+  wf.innerHTML = '';
+  for (let i = 0; i < 32; i++) {
+    const bar = document.createElement('div');
+    bar.className = 'wave-bar';
+    bar.id = 'wb' + i;
+    wf.appendChild(bar);
+  }
+}
+
+function toggleRecord() { isRecording ? stopRecording() : startRecording(); }
+
+/** Requests mic permission, then begins recording. Falls back on denial. */
+function startRecording() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showToast('⚠️ Microphone not available');
+    simulateRecording();
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({ audio: true })
+    .then(stream => { window._recStream = stream; beginRecordingUI(); })
+    .catch(() => { showToast('🎙️ Permission needed — running demo'); simulateRecording(); });
+}
+
+function simulateRecording() { beginRecordingUI(); }
+
+/** Sets UI to recording-active state and starts the timer + waveform animation. */
+function beginRecordingUI() {
+  isRecording = true;
+  recordSeconds = 0;
+  document.getElementById('recordBtn').classList.add('recording');
+  document.getElementById('recordBtn').textContent = '⏹';
+  document.getElementById('recordArea').classList.add('recording');
+  document.getElementById('recordStatus').textContent = 'Recording... speak clearly and naturally';
+  document.getElementById('recordIcon').textContent = '🔴';
+
+  // Increment timer every second; auto-stop at 90s
+  recordTimer = setInterval(() => {
+    recordSeconds++;
+    const m = Math.floor(recordSeconds / 60);
+    const s = recordSeconds % 60;
+    document.getElementById('timer').textContent = `${m}:${s.toString().padStart(2,'0')}`;
+    if (recordSeconds >= 90) stopRecording();
+  }, 1000);
+
+  // Animate waveform bars with random heights every 80ms
+  waveInterval = setInterval(() => {
+    for (let i = 0; i < 32; i++) {
+      const bar = document.getElementById('wb' + i);
+      if (bar) {
+        bar.style.height = (6 + Math.random() * 36) + 'px';
+        bar.classList.add('active');
+      }
+    }
+  }, 80);
+}
+
+/** Stops recording, releases mic, reveals profile naming form. */
+function stopRecording() {
+  isRecording = false;
+  clearInterval(recordTimer);
+  clearInterval(waveInterval);
+  if (window._recStream) { window._recStream.getTracks().forEach(t => t.stop()); window._recStream = null; }
+  document.getElementById('recordBtn').classList.remove('recording');
+  document.getElementById('recordBtn').textContent = '🎙️';
+  document.getElementById('recordArea').classList.remove('recording');
+  document.getElementById('recordIcon').textContent = '✅';
+  document.getElementById('recordStatus').textContent = `Recording saved (${document.getElementById('timer').textContent})`;
+  document.getElementById('nameForm').style.display = 'block';
+  // Reset waveform bars to resting height
+  for (let i = 0; i < 32; i++) {
+    const bar = document.getElementById('wb' + i);
+    if (bar) { bar.style.height = '8px'; bar.classList.remove('active'); }
+  }
+}
+
+/* ── 10. PROFILES ─────────────────────────────────────────────────
+────────────────────────────────────────────────────────────── */
+
+/** Highlights the clicked emoji and stores it in selectedEmoji. */
+function selectEmoji(el) {
+  selectedEmoji = el.textContent;
+  document.querySelectorAll('.record-area ~ div .form-group span').forEach(e => e.style.outline = 'none');
+  el.style.outline = '3px solid var(--amber)';
+  el.style.borderRadius = '50%';
+}
+
+/**
+ * Saves a new voice profile to the local array and adds a pill on the Stories page.
+ * Production: POST /api/voices { name, emoji, elevenlabsVoiceId }
+ */
+function saveProfile() {
+  const name = document.getElementById('profileNameInput').value.trim() || 'New Voice';
+  profiles.push({ name, emoji: selectedEmoji, date: 'Just recorded', quality: 4 });
+  document.getElementById('voiceSelector').insertAdjacentHTML('beforeend',
+    `<div class="voice-pill" onclick="selectVoice(this,'${name}')" data-voice="${name}">
+       <div class="voice-avatar">${selectedEmoji}</div> ${name}
+     </div>`
+  );
+  document.getElementById('nameForm').style.display = 'none';
+  document.getElementById('timer').textContent = '0:00';
+  document.getElementById('recordIcon').textContent = '🎙️';
+  document.getElementById('recordStatus').textContent = 'Press the button to start recording';
+  document.getElementById('profileNameInput').value = '';
+  renderProfiles();
+  showToast(`✨ ${name}'s voice profile saved!`);
+}
+
+/** Preview: shows toast only. Production: play signed audio preview URL. */
+function previewVoice(i) { showToast(`▶ Playing preview of ${profiles[i].name}'s voice`); }
+
+/** Removes profile from array and re-renders. Production: DELETE /api/voices/{id} */
+function deleteProfile(i) {
+  const name = profiles[i].name;
+  profiles.splice(i, 1);
+  renderProfiles();
+  showToast(`🗑️ Deleted ${name}'s voice profile`);
+}
+
+/* ── 11. GENERATION MODAL ─────────────────────────────────────────
+   SVG ring: circumference = 2π×50 ≈ 314px.
+   stroke-dashoffset 314 = empty, 0 = full.
+   Production: replace setInterval with polling GET /api/jobs/{id}.
+────────────────────────────────────────────────────────────── */
+
+function openGenModal() {
+  document.getElementById('progressPct').textContent = '0%';
+  document.getElementById('progressCircle').setAttribute('stroke-dashoffset', 314);
+  document.getElementById('genStatusText').textContent = 'Analysing voice profile...';
+  ['step1','step2','step3','step4'].forEach((id, i) => {
+    const el = document.getElementById(id);
+    el.classList.remove('done','active');
+    el.querySelector('.gen-step-num').textContent = i === 0 ? '✓' : i + 1;
+    if (i === 0) el.classList.add('done');
+    if (i === 1) el.classList.add('active');
+  });
+  document.getElementById('genModal').classList.add('open');
+  runGenAnimation();
+}
+
+/** Advances through 5 stages on a 1.2-second interval. */
+function runGenAnimation() {
+  const stages = [
+    { pct:20,  text:'Analysing voice profile...', step:1 },
+    { pct:45,  text:'Chunking manuscript text...', step:2 },
+    { pct:70,  text:'Generating audio with your voice...', step:2 },
+    { pct:88,  text:'Stitching chapters together...', step:3 },
+    { pct:100, text:'Your narration is ready! 🎉', step:3 },
+  ];
+  let i = 0;
+  clearInterval(progressInterval);
+  progressInterval = setInterval(() => {
+    if (i >= stages.length) {
+      clearInterval(progressInterval);
+      setTimeout(() => { closeGenModal(); showToast('🎧 Your narration is ready to play!'); }, 1200);
+      return;
+    }
+    const s = stages[i];
+    document.getElementById('progressCircle').setAttribute('stroke-dashoffset', 314 - (s.pct/100)*314);
+    document.getElementById('progressPct').textContent = s.pct + '%';
+    document.getElementById('genStatusText').textContent = s.text;
+    ['step1','step2','step3','step4'].forEach((id, idx) => {
+      const el = document.getElementById(id);
+      el.classList.remove('done','active');
+      if (idx < s.step) { el.classList.add('done'); el.querySelector('.gen-step-num').textContent = '✓'; }
+      else if (idx === s.step) { el.classList.add('active'); el.querySelector('.gen-step-num').textContent = idx+1; }
+      else el.querySelector('.gen-step-num').textContent = idx+1;
+    });
+    if (s.pct === 100) { const last = document.getElementById('step4'); last.classList.add('done'); last.querySelector('.gen-step-num').textContent='✓'; }
+    i++;
+  }, 1200);
+}
+
+function closeGenModal() { clearInterval(progressInterval); document.getElementById('genModal').classList.remove('open'); }
+
+/* ── 12. CREATOR ──────────────────────────────────────────────────
+   File upload and form helpers.
+   Production: POST /api/creator/books as multipart/form-data.
+────────────────────────────────────────────────────────────── */
+function triggerUpload() { document.getElementById('fileInput').click(); }
+
+function handleFile(input) {
+  if (input.files && input.files[0]) {
+    document.getElementById('uploadedFile').style.display = 'flex';
+    document.getElementById('uploadedFileName').textContent = input.files[0].name;
+    document.getElementById('uploadZone').style.display = 'none';
+  }
+}
+
+function clearFile() {
+  document.getElementById('uploadedFile').style.display = 'none';
+  document.getElementById('uploadZone').style.display = 'block';
+  document.getElementById('fileInput').value = '';
+}
+
+function toggleAge(el) { el.classList.toggle('selected'); }
+
+function selectCoverEmoji(el) {
+  document.querySelectorAll('.admin-card span[onclick^="selectCoverEmoji"]').forEach(e => e.style.outline = 'none');
+  el.style.outline = '3px solid var(--purple)';
+  el.style.borderRadius = '50%';
+}
+
+/** Shows toast only. Production: validate form then POST to /api/creator/books. */
+function submitBook() { showToast('📤 Your story has been submitted for review!'); clearFile(); }
+
+/* ── 13. SEARCH & FILTER ──────────────────────────────────────────
+   Client-side filtering of the in-memory data.
+   Production: pass query params to GET /api/books?q=&category=&age=
+────────────────────────────────────────────────────────────── */
+function searchBooks() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  const all = [...BOOKS.featured, ...BOOKS.newBooks, ...BOOKS.classics];
+  const results = q ? all.filter(b => b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q)) : BOOKS.featured;
+  document.getElementById('featuredGrid').innerHTML = results.map(b => renderMarketCard(b)).join('');
+}
+
+function filterCat(cat) { showToast(`🔍 Filtering by ${cat}`); }
+
+function filterAge(el, age) {
+  document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+  // Production: re-fetch or re-filter BOOKS by age then call renderAll()
+}
+
+/* ── 14. TOAST ────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────── */
+let toastTimer = null;
+
+/** Shows a temporary feedback message. Auto-dismisses after 3s. */
+function showToast(msg) {
+  const toast = document.getElementById('toast');
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
+/* ── 15. EVENTS ───────────────────────────────────────────────────
+────────────────────────────────────────────────────────────── */
+
+// Close any modal when user taps the dark backdrop
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.remove('open'); });
+});
+
+// Drag-and-drop file upload in creator portal
+const uploadZone = document.getElementById('uploadZone');
+if (uploadZone) {
+  uploadZone.addEventListener('dragover',  e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
+  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
+  uploadZone.addEventListener('drop', e => {
+    e.preventDefault();
+    uploadZone.classList.remove('dragover');
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      document.getElementById('uploadedFile').style.display = 'flex';
+      document.getElementById('uploadedFileName').textContent = file.name;
+      uploadZone.style.display = 'none';
+    }
+  });
+}
+
+/* ── 16. INIT ─────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────── */
+buildWaveform(); // Build the 32 waveform bar elements
+renderAll();     // Populate all book grids and profiles list
+
+</script>
+</body>
+</html>
